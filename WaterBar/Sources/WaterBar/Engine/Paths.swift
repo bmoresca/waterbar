@@ -59,16 +59,14 @@ enum JSONFile {
         Paths.ensureWaterDir()
         guard let data = try? JSONSerialization.data(
             withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return false }
-        let tmp = path + ".tmp.\(ProcessInfo.processInfo.processIdentifier)"
-        guard (try? data.write(to: URL(fileURLWithPath: tmp))) != nil else { return false }
+        // .atomic writes to a temp file and renames it into place. Never
+        // delete-then-move: if the move fails, or the process dies between the
+        // two, the real file is gone and the next read starts from zero.
         do {
-            _ = try FileManager.default.replaceItemAt(URL(fileURLWithPath: path),
-                                                      withItemAt: URL(fileURLWithPath: tmp))
+            try data.write(to: URL(fileURLWithPath: path), options: .atomic)
             return true
         } catch {
-            try? FileManager.default.removeItem(atPath: path)
-            try? FileManager.default.moveItem(atPath: tmp, toPath: path)
-            return true
+            return false
         }
     }
 
@@ -76,14 +74,9 @@ enum JSONFile {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(value) else { return }
-        let tmp = path + ".tmp.\(ProcessInfo.processInfo.processIdentifier)"
         Paths.ensureWaterDir()
-        guard (try? data.write(to: URL(fileURLWithPath: tmp))) != nil else { return }
-        if (try? FileManager.default.replaceItemAt(URL(fileURLWithPath: path),
-                                                   withItemAt: URL(fileURLWithPath: tmp))) == nil {
-            try? FileManager.default.removeItem(atPath: path)
-            try? FileManager.default.moveItem(atPath: tmp, toPath: path)
-        }
+        // Same rule as write(): atomic, and never destructive on failure.
+        try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from path: String) -> T? {

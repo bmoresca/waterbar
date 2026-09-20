@@ -362,7 +362,15 @@ def scan(model=None, quiet=True, only_path=None):
 
     with Lock():
         cursor = read_json(CURSOR_PATH, {"files": {}, "recent_ids": []})
-        state = read_json(STATE_PATH, None) or _empty_state()
+        state = read_json(STATE_PATH, None)
+        if state is None:
+            # state.json is gone or unreadable. The ledger is append-only and is
+            # the real record, so rebuild from it rather than silently
+            # restarting the user's running total at zero.
+            if os.path.exists(LEDGER_PATH) and os.path.getsize(LEDGER_PATH) > 0:
+                state = _state_from_ledger()
+            else:
+                state = _empty_state()
         seen = deque(cursor.get("recent_ids", []), maxlen=RECENT_ID_CAP)
         seen_set = set(seen)
 
@@ -525,6 +533,13 @@ def _refresh_unlocked(state, before_ml):
 def rebuild():
     """Recompute state.json from the ledger. Use after editing model.json --
     note this re-prices nothing; it re-totals the millilitres already recorded."""
+    state = _state_from_ledger()
+    write_json_atomic(STATE_PATH, state)
+    return state
+
+
+def _state_from_ledger():
+    """The totals implied by ledger.jsonl, which is the real record."""
     state = _empty_state()
     rows = []
     if os.path.exists(LEDGER_PATH):
@@ -540,7 +555,6 @@ def rebuild():
     _apply_rows(state, rows)
     _refresh_unlocked(state, -1)
     state["updated_at"] = datetime.now(timezone.utc).isoformat()
-    write_json_atomic(STATE_PATH, state)
     return state
 
 

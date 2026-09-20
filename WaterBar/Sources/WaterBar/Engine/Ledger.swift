@@ -133,7 +133,18 @@ enum Scanner {
         var recent = cursor["recent_ids"] as? [String] ?? []
         var seen = Set(recent)
 
-        var state = JSONFile.decode(LedgerState.self, from: Paths.state) ?? LedgerState()
+        var state: LedgerState
+        if let cached = JSONFile.decode(LedgerState.self, from: Paths.state) {
+            state = cached
+        } else if let size = (try? FileManager.default.attributesOfItem(atPath: Paths.ledger))?[.size] as? NSNumber,
+                  size.intValue > 0 {
+            // state.json is gone or unreadable, but the append-only ledger is
+            // still there. Rebuilding from it beats silently restarting the
+            // user's running total at zero.
+            state = stateFromLedger()
+        } else {
+            state = LedgerState()
+        }
         let before = state.total_ml
         var rows: [LedgerRow] = []
 
@@ -359,8 +370,17 @@ enum Scanner {
         return newly
     }
 
-    /// Recompute state.json from the ledger - used after the model constants change.
+    /// Recompute state.json from the ledger - used after the model constants
+    /// change, and as the recovery path when state.json goes missing.
     static func rebuild() -> LedgerState {
+        let state = stateFromLedger()
+        JSONFile.encode(state, to: Paths.state)
+        return state
+    }
+
+    /// The totals implied by ledger.jsonl. The ledger is append-only and is the
+    /// real record; state.json is only a cache of this.
+    static func stateFromLedger() -> LedgerState {
         var state = LedgerState()
         guard let data = FileManager.default.contents(atPath: Paths.ledger) else { return state }
         var rows: [LedgerRow] = []
@@ -381,7 +401,6 @@ enum Scanner {
         apply(rows, to: &state)
         refreshUnlocked(&state, since: -1)
         state.updated_at = ISO8601DateFormatter().string(from: Date())
-        JSONFile.encode(state, to: Paths.state)
         return state
     }
 }
