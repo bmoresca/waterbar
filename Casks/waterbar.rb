@@ -1,6 +1,6 @@
 cask "waterbar" do
-  version "1.0.0"
-  sha256 "5b67f19eb3d5632452b380b8d6b54737b6d09b808d43c908be5aef4e29f079c7"
+  version "1.0.1"
+  sha256 "2c14972d67b815282a8c707674fc455c6f174216948787344ab7da6c64112328"
 
   url "https://github.com/bmoresca/waterbar/releases/download/v#{version}/WaterBar-#{version}.dmg"
   name "WaterBar"
